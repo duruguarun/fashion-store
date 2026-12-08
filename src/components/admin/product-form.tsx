@@ -3,7 +3,7 @@
 import { ArrowLeft, ImagePlus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CATEGORIES, GENDER_CATEGORIES, productHref, productImage } from "@/lib/catalog";
 import { cn } from "@/lib/cn";
 import { resizeImage } from "@/lib/image-upload";
@@ -85,6 +85,20 @@ export function ProductForm() {
   return <ProductEditor key={id ?? "new"} initial={existing ?? blankProduct()} isNew={!existing} />;
 }
 
+type ProductField = "name" | "price" | "compare" | "color-name" | "image-url";
+type ProductProblem = { field: ProductField; message: string };
+
+function findProductProblems(p: Product): ProductProblem[] {
+  const problems: ProductProblem[] = [];
+  if (!p.name.trim()) problems.push({ field: "name", message: "Add a product name." });
+  if (!(p.price > 0)) problems.push({ field: "price", message: "Price must be greater than 0." });
+  if (p.compareAtPrice !== null && p.compareAtPrice <= p.price)
+    problems.push({ field: "compare", message: "Compare-at price must be higher than the price." });
+  if (!p.color.name.trim()) problems.push({ field: "color-name", message: "Add a colour name." });
+  if (!p.image.id && !p.image.src) problems.push({ field: "image-url", message: "Add a product image." });
+  return problems;
+}
+
 function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean }) {
   const router = useRouter();
   const save = useCatalog((s) => s.save);
@@ -93,7 +107,14 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
   const [p, setP] = useState<Product>(initial);
   const [imageUrl, setImageUrl] = useState(initial.image.src && !initial.image.src.startsWith("data:") ? initial.image.src : "");
   const [uploading, setUploading] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [submitCount, setSubmitCount] = useState(0);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const problems = submitCount > 0 ? findProductProblems(p) : [];
+  const isInvalid = (field: ProductField) => problems.some((problem) => problem.field === field);
+
+  useEffect(() => {
+    summaryRef.current?.focus();
+  }, [submitCount]);
 
   const update = (patch: Partial<Product>) => setP((prev) => ({ ...prev, ...patch }));
   const preview = productImage(p);
@@ -111,17 +132,8 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const problems: string[] = [];
-    if (!p.name.trim()) problems.push("Add a product name.");
-    if (!(p.price > 0)) problems.push("Price must be greater than 0.");
-    if (p.compareAtPrice !== null && p.compareAtPrice <= p.price) problems.push("Compare-at price must be higher than the price.");
-    if (!p.color.name.trim()) problems.push("Add a colour name.");
-    if (!p.image.id && !p.image.src) problems.push("Add a product image.");
-    setErrors(problems);
-    if (problems.length) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      return;
-    }
+    setSubmitCount((count) => count + 1);
+    if (findProductProblems(p).length) return;
 
     const now = new Date().toISOString();
     const product: Product = isNew
@@ -160,12 +172,23 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
         }
       />
 
-      {errors.length > 0 && (
-        <div role="alert" className="mb-6 rounded-lg border border-accent/30 bg-accent-soft p-4 text-sm text-accent-dark">
-          <p className="font-semibold">Please fix the following:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {errors.map((e) => (
-              <li key={e}>{e}</li>
+      {problems.length > 0 && (
+        <div
+          ref={summaryRef}
+          role="alert"
+          tabIndex={-1}
+          className="mb-6 rounded-lg border border-accent bg-accent-soft p-4 text-sm text-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <p className="font-semibold">
+            {problems.length === 1 ? "Fix 1 issue before saving" : `Fix ${problems.length} issues before saving`}
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {problems.map((problem) => (
+              <li key={problem.field}>
+                <a href={`#${problem.field}`} className="underline underline-offset-2 hover:no-underline">
+                  {problem.message}
+                </a>
+              </li>
             ))}
           </ul>
         </div>
@@ -178,7 +201,7 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
             <div className="space-y-4 p-5">
               <div>
                 <Label htmlFor="name">Name</Label>
-                <input id="name" className={cn(adminInput, "w-full")} value={p.name} onChange={(e) => update({ name: e.target.value })} placeholder="e.g. Satin Cowl Neck Midi Dress" />
+                <input id="name" aria-invalid={isInvalid("name") || undefined} className={cn(adminInput, "w-full", isInvalid("name") && "border-accent")} value={p.name} onChange={(e) => update({ name: e.target.value })} placeholder="e.g. Satin Cowl Neck Midi Dress" />
               </div>
               <div>
                 <Label htmlFor="description">Description</Label>
@@ -224,7 +247,7 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
             <div className="grid gap-4 p-5 sm:grid-cols-2">
               <div>
                 <Label htmlFor="price">Price (S$)</Label>
-                <input id="price" type="number" min={0} step="0.1" className={cn(adminInput, "w-full")} value={p.price || ""} onChange={(e) => update({ price: Number(e.target.value) })} />
+                <input id="price" type="number" min={0} step="0.1" aria-invalid={isInvalid("price") || undefined} className={cn(adminInput, "w-full", isInvalid("price") && "border-accent")} value={p.price || ""} onChange={(e) => update({ price: Number(e.target.value) })} />
               </div>
               <div>
                 <Label htmlFor="compare">Compare-at price (S$) — for sales</Label>
@@ -233,7 +256,8 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
                   type="number"
                   min={0}
                   step="0.1"
-                  className={cn(adminInput, "w-full")}
+                  aria-invalid={isInvalid("compare") || undefined}
+                  className={cn(adminInput, "w-full", isInvalid("compare") && "border-accent")}
                   value={p.compareAtPrice ?? ""}
                   onChange={(e) => update({ compareAtPrice: e.target.value ? Number(e.target.value) : null })}
                   placeholder="Leave empty if not on sale"
@@ -321,7 +345,8 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
                 <Label htmlFor="image-url">…or paste an image URL</Label>
                 <input
                   id="image-url"
-                  className={cn(adminInput, "w-full")}
+                  aria-invalid={isInvalid("image-url") || undefined}
+                  className={cn(adminInput, "w-full", isInvalid("image-url") && "border-accent")}
                   placeholder="https://"
                   value={imageUrl}
                   onChange={(e) => {
@@ -358,7 +383,7 @@ function ProductEditor({ initial, isNew }: { initial: Product; isNew: boolean })
               <div className="grid grid-cols-[1fr_auto] items-end gap-3">
                 <div>
                   <Label htmlFor="color-name">Colour name</Label>
-                  <input id="color-name" className={cn(adminInput, "w-full")} value={p.color.name} onChange={(e) => update({ color: { ...p.color, name: e.target.value } })} placeholder="Black" />
+                  <input id="color-name" aria-invalid={isInvalid("color-name") || undefined} className={cn(adminInput, "w-full", isInvalid("color-name") && "border-accent")} value={p.color.name} onChange={(e) => update({ color: { ...p.color, name: e.target.value } })} placeholder="Black" />
                 </div>
                 <input
                   type="color"
